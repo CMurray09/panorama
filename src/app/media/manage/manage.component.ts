@@ -1,20 +1,25 @@
-import { Component, OnInit } from '@angular/core';
-import {Router, ActivatedRoute, Params} from '@angular/router';
+import { panoramaSource } from '../../clip/panorama-settings';
+import { Component, OnDestroy, OnInit } from '@angular/core';
+import {Router, ActivatedRoute} from '@angular/router';
 import {ClipService} from "src/app/services/clip.service";
 import Image from "src/app/models/clip.model";
 import {ModalService} from "src/app/services/modal.service";
-import {BehaviorSubject} from "rxjs";
+import {BehaviorSubject, Subscription} from "rxjs";
 
 @Component({
   selector: 'app-manage',
   templateUrl: './manage.component.html',
   styleUrls: ['./manage.component.css']
 })
-export class ManageComponent implements OnInit {
+export class ManageComponent implements OnInit, OnDestroy {
+  readonly imageSource = panoramaSource;
   videoOrder: string = '1';
   clips: Array<Image> = [];
   activeClip: Image | null = null;
   sort$: BehaviorSubject<string>;
+  loadError = false;
+  clipboardError = false;
+  private readonly subscriptions = new Subscription();
 
   constructor(
     private router: Router,
@@ -25,20 +30,19 @@ export class ManageComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.route.queryParams.subscribe((params: Params) => {
+    this.subscriptions.add(this.route.queryParams.subscribe(params => {
       this.videoOrder = params['sort'] === '2' ? params['sort'] : '1';
       this.sort$.next(this.videoOrder);
-    })
+    }));
 
-    this.clipService.getUserClips(this.sort$).subscribe(docs => {
-      this.clips = [];
-      docs?.forEach(doc => {
-        this.clips.push({
-          docID: doc.id,
-          ...doc.data()
-        })
-      })
-    });
+    this.subscriptions.add(this.clipService.getUserClips(this.sort$).subscribe({
+      next: docs => this.clips = docs.map(doc => ({ ...doc.data(), docID: doc.id })),
+      error: () => this.loadError = true
+    }));
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
   }
 
   sort(event: Event): void {
@@ -86,10 +90,14 @@ export class ManageComponent implements OnInit {
       return;
     }
 
-    const url: string = `${location.origin}/clip/${docID}`;
-    await navigator.clipboard.writeText(url);
-
-    alert('Link Copied!');
+    const url: string = `${location.origin}/image/${docID}`;
+    this.clipboardError = false;
+    try {
+      await navigator.clipboard.writeText(url);
+      alert('Link Copied!');
+    } catch {
+      this.clipboardError = true;
+    }
   }
 
 }

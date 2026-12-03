@@ -1,3 +1,8 @@
+import { UserModule } from 'src/app/user/user.module';
+import { NavComponent } from 'src/app/nav/nav.component';
+import { AuthService } from 'src/app/services/auth.service';
+import { of } from 'rxjs';
+import { AngularFireAuth } from '@angular/fire/compat/auth';
 import { TestBed } from '@angular/core/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { AppComponent } from './app.component';
@@ -6,11 +11,15 @@ describe('AppComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [
-        RouterTestingModule
+        RouterTestingModule, UserModule
       ],
       declarations: [
-        AppComponent
+        AppComponent, NavComponent
       ],
+      providers: [
+        { provide: AuthService, useValue: { isAuthenticated$: of(false), isAuthenticatedWithDelay$: of(false) } },
+        { provide: AngularFireAuth, useValue: { user: of(null), fetchSignInMethodsForEmail: () => Promise.resolve([]) } }
+      ]
     }).compileComponents();
   });
 
@@ -26,10 +35,10 @@ describe('AppComponent', () => {
     expect(app.title).toEqual('panorama');
   });
 
-  it('should render title', () => {
+  it('should render panorama navigation', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.content span')?.textContent).toContain('panorama app is running!');
+    expect(compiled.querySelector('app-nav nav a')?.textContent).toContain('Panorama');
   });
 });

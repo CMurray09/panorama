@@ -1,3 +1,5 @@
+import { RouterTestingModule } from '@angular/router/testing';
+import { PanoramaViewerComponent } from 'src/app/clip/panorama-viewer.component';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { ClipComponent } from './clip.component';
@@ -8,7 +10,8 @@ describe('ClipComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      declarations: [ ClipComponent ]
+      declarations: [ ClipComponent, PanoramaViewerComponent ],
+      imports: [RouterTestingModule]
     })
     .compileComponents();
 

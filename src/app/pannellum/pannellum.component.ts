@@ -1,6 +1,7 @@
 import { Component, OnInit } from '@angular/core';
-import {ActivatedRoute, Router} from "@angular/router";
-import {ClipService} from "../services/clip.service";
+import { ActivatedRoute, Router } from '@angular/router';
+import { legacyPanorama, panoramaSource, PanoramaSettings } from '../clip/panorama-settings';
+import { ClipService } from '../services/clip.service';
 
 @Component({
   selector: 'app-pannellum',
@@ -8,75 +9,55 @@ import {ClipService} from "../services/clip.service";
   styleUrls: ['./pannellum.component.css']
 })
 export class PannellumComponent implements OnInit {
-  imageURL: string | undefined;
-  image: any;
-  showTip: boolean = false;
-  uploadURL: string = '';
-  errorMessage: string = '';
-  error: boolean = false;
-  docID: string = '';
-  alertMsg: string = '';
-  alertColour: string = '';
-  inSubmission: boolean = false;
+  source = '';
+  settings?: PanoramaSettings;
+  horizontal: number | null = null;
+  vertical: number | null = null;
+  errorMessage = '';
+  inSubmission = false;
+  private docID = '';
 
-  constructor(
-    public route: ActivatedRoute,
-    private imageService: ClipService,
-    private router: Router) { }
+  constructor(private route: ActivatedRoute, private clips: ClipService, private router: Router) {}
 
-  async ngOnInit(): Promise<void> {
-    const docID = this.route.snapshot.paramMap.get('id');
-    if (!docID) {
-      console.error('No docID');
-      return;
-    }
-    this.docID = docID;
-    this.imageService.getUploadedImage(docID).subscribe(image => {
-      this.imageURL = image.data()?.url[0];
-    })
+  ngOnInit(): void {
+    this.docID = this.route.snapshot.paramMap.get('id') ?? '';
+    if (!this.docID) return;
+
+    this.clips.getUploadedImage(this.docID).subscribe({
+      next: snapshot => {
+        const clip = snapshot.data();
+        const legacy = legacyPanorama(clip?.pannellum);
+        this.source = legacy.source ?? panoramaSource(clip?.url);
+        this.settings = clip?.panorama ?? legacy.settings;
+        this.horizontal = this.settings?.haov ?? null;
+        this.vertical = this.settings?.vaov ?? null;
+        if (!this.source) this.errorMessage = 'No panorama image is available.';
+      },
+      error: () => this.errorMessage = 'Could not load the uploaded image.'
+    });
   }
 
-  copyLink() {
-    if (this.imageURL){
-      navigator.clipboard.writeText(this.imageURL);
-      this.showTip = true;
-      setTimeout(() => {
-        this.showTip = false;
-      }, 3000);
-    }
+  preview(): void {
+    const { haov, vaov, ...orientation } = this.settings ?? {};
+    this.settings = {
+      ...orientation,
+      ...(this.horizontal === null ? {} : { haov: this.horizontal }),
+      ...(this.horizontal === null && this.vertical !== null ? { vaov: this.vertical } : {})
+    };
   }
 
-  uploadNewLink() {
-    this.uploadURL = this.uploadURL.trim();
-    if (!this.uploadURL) {
-      this.errorMessage = 'Upload URL is required.';
-      this.error = true;
-      return;
-    }
-    if (!this.uploadURL.includes('cdn.pannellum.org')) {
-      this.errorMessage = 'Incorrect Pannellum URL';
-      this.error = true;
-      return;
-    }
-
+  async save(): Promise<void> {
+    if (!this.source || this.inSubmission) return;
     this.inSubmission = true;
-
-    // Push new link to existing upload
+    this.errorMessage = '';
+    this.preview();
     try {
-      this.imageService.updateClip(this.docID, this.uploadURL)
-    } catch (e) {
-      console.error(e);
-      this.alertColour = 'red';
-      this.alertMsg = 'Upload failed! Please try again later.';
+      await this.clips.updatePanorama(this.docID, this.settings ?? {});
+      await this.router.navigate(['image', this.docID]);
+    } catch {
+      this.errorMessage = 'Could not save panorama settings. Please try again.';
+    } finally {
       this.inSubmission = false;
     }
-    this.alertColour = 'green';
-    this.alertMsg = 'Success! Your image is now ready to be shared with the world';
-    setTimeout(() => {
-      this.router.navigate([
-        'image', this.docID
-      ])
-    }, 1000)
   }
-
 }

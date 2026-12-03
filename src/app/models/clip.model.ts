@@ -1,3 +1,4 @@
+import { PanoramaSettings } from '../clip/panorama-settings';
 import firebase from 'firebase/compat/app';
 
 export default interface Image {
@@ -7,7 +8,8 @@ export default interface Image {
   title: string;
   author: string;
   fileName: string;
-  url: string;
+  url: string | string[];
   timestamp: firebase.firestore.FieldValue;
-  pannellum: string;
+  pannellum?: string;
+  panorama?: PanoramaSettings;
 }
