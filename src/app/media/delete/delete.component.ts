@@ -58,16 +58,18 @@ export class DeleteComponent implements OnInit, OnDestroy, OnChanges, AfterConte
     this.showAlert = false;
   }
 
-  deleteClip($event: Event): void {
+  async deleteClip($event: Event): Promise<void> {
     $event.preventDefault();
+    if (this.inSubmission) return;
     if (!this.activeClip) {
       return;
     }
     this.inSubmission = true;
     try {
-      this.clipService.deleteClip(this.activeClip);
+      await this.clipService.deleteClip(this.activeClip);
     } catch (e) {
       this.inSubmission = false;
+      this.showAlert = true;
       this.alertColour = 'red';
       this.alertMsg = 'Something went wrong. Try again later';
       console.error(e);

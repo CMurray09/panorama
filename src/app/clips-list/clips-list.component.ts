@@ -1,5 +1,6 @@
 import { Component, OnInit } from '@angular/core';
-import {ClipService} from "../services/clip.service";
+import { ClipService } from '../services/clip.service';
+import { panoramaSource } from '../clip/panorama-settings';
 
 @Component({
   selector: 'app-clips-list',
@@ -7,11 +8,17 @@ import {ClipService} from "../services/clip.service";
   styleUrls: ['./clips-list.component.css']
 })
 export class ClipsListComponent implements OnInit {
+  readonly imageSource = panoramaSource;
+  loadError = false;
 
-  constructor(public imageService: ClipService) {
-    this.imageService.getClips();
+  constructor(public imageService: ClipService) {}
+
+  async ngOnInit(): Promise<void> {
+    this.loadError = false;
+    try {
+      await this.imageService.getClips();
+    } catch {
+      this.loadError = true;
+    }
   }
-
-  async ngOnInit(): Promise<void> {}
-
 }

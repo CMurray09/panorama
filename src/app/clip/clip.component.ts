@@ -1,27 +1,29 @@
-import {Component, ElementRef, OnInit, ViewChild} from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import Image from "../models/clip.model";
-import {DomSanitizer} from "@angular/platform-browser";
+import { Subscription } from 'rxjs';
+import Image from '../models/clip.model';
+import { legacyPanorama, panoramaSource, PanoramaSettings } from './panorama-settings';
 
 @Component({
   selector: 'app-clip',
   templateUrl: './clip.component.html',
   styleUrls: ['./clip.component.css']
 })
-export class ClipComponent implements OnInit {
-  @ViewChild('videoPlayer', { static: true }) target?: ElementRef;
+export class ClipComponent implements OnDestroy {
+  source = '';
+  settings?: PanoramaSettings;
+  private routeData: Subscription;
 
-  image?: Image;
-  imageURL: any = '';
-
-  constructor(public route: ActivatedRoute, private domSanitizer: DomSanitizer) {
-    this.route.data.subscribe(data => {
-      console.log(data);
-      this.image = data['clip'] as Image;
-      this.imageURL = this.domSanitizer.bypassSecurityTrustResourceUrl(this.image.pannellum);
+  constructor(route: ActivatedRoute) {
+    this.routeData = route.data.subscribe(data => {
+      const image = data['clip'] as Image | null;
+      const legacy = legacyPanorama(image?.pannellum);
+      this.source = legacy.source ?? panoramaSource(image?.url);
+      this.settings = image?.panorama ?? legacy.settings;
     });
   }
 
-  ngOnInit(): void {
+  ngOnDestroy(): void {
+    this.routeData.unsubscribe();
   }
 }

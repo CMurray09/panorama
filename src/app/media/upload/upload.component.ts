@@ -1,17 +1,12 @@
-import { Component, OnDestroy } from '@angular/core';
+import { Component, NgZone, OnDestroy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
-import {AngularFireStorage, AngularFireStorageReference, AngularFireUploadTask} from "@angular/fire/compat/storage";
-// @ts-ignore
-import { v4 as uuidv4 } from 'uuid';
-import {AngularFireAuth} from "@angular/fire/compat/auth";
+import { AngularFireStorage, AngularFireStorageReference } from '@angular/fire/compat/storage';
+import { AngularFireAuth } from '@angular/fire/compat/auth';
+import { Router } from '@angular/router';
+import { NgxFileDropEntry } from 'ngx-file-drop';
+import { firstValueFrom } from 'rxjs';
 import firebase from 'firebase/compat/app';
-import {ClipService} from "src/app/services/clip.service";
-import {Router} from '@angular/router';
-import {forkJoin, switchMap} from 'rxjs';
-import Image from "../../models/clip.model";
-import {DocumentReference} from "@angular/fire/compat/firestore";
-import {FfmpegService} from "../../services/ffmpeg.service";
-import {NgxFileDropEntry} from "ngx-file-drop";
+import { ClipService } from '../../services/clip.service';
 
 @Component({
   selector: 'app-upload',
@@ -19,183 +14,130 @@ import {NgxFileDropEntry} from "ngx-file-drop";
   styleUrls: ['./upload.component.css']
 })
 export class UploadComponent implements OnDestroy {
-  isDragover: boolean = false;
   files: File[] = [];
-  isMediaDropped: boolean = false;
-  showAlert: boolean = false;
-  alertColour: string = 'red';
-  alertMsg: string = 'Please wait! Your clip is being uploaded.';
-  inSubmission: boolean = false;
-  percentage: number = 0;
-  showPercentage: boolean = false;
-  user: firebase.User | null = null;
-  task?: AngularFireUploadTask;
-  image: string = '';
-  imageTask?: AngularFireUploadTask;
+  showAlert = false;
+  alertColour = 'red';
+  alertMsg = '';
+  inSubmission = false;
+  percentage = 0;
+  showPercentage = false;
+  private selection = 0;
+  private destroyed = false;
 
-  imageType: string = 'image/png';
-
-  images: Array<string> = [];
-
-  totalFileCount: number = 0;
-  formData = new FormData()
-
-
-  title = new FormControl('', {
-    validators: [
-      Validators.required,
-      Validators.minLength(3),
-      Validators.maxLength(50)
-    ],
-    nonNullable: true
-  });
-
-  author = new FormControl('', {
-    validators: [
-      Validators.minLength(3),
-      Validators.maxLength(50)
-    ],
-    nonNullable: true
-  });
-
-  mediaForm: FormGroup = new FormGroup({
-    title: this.title
-  })
+  title = new FormControl('', { nonNullable: true, validators: [
+    Validators.required, Validators.minLength(3), Validators.maxLength(50)
+  ] });
+  author = new FormControl('', { nonNullable: true, validators: [
+    Validators.minLength(3), Validators.maxLength(50)
+  ] });
+  mediaForm = new FormGroup({ title: this.title, author: this.author });
 
   constructor(
     private storage: AngularFireStorage,
     private auth: AngularFireAuth,
     private imageService: ClipService,
     private router: Router,
-    public ffmpegService: FfmpegService) {
-    auth.user.subscribe(user => this.user = user);
-    this.ffmpegService.init();
-  }
+    private zone: NgZone
+  ) {}
 
   ngOnDestroy(): void {
-    this.task?.cancel();
+    this.destroyed = true;
+    this.selection++;
   }
 
-  checkFileValid(droppedFile: any) {
-    let invalid = true;
-    if (droppedFile.fileEntry.isFile) {
-      const fileEntry = droppedFile.fileEntry as FileSystemFileEntry;
-      fileEntry.file(async (file: File) => {
-        if (!file.type.includes('image/')) {
-          this.showAlert = true;
-          this.alertMsg = 'The dropped file is not an image'
-          return;
-        }
-        this.formData.append('logo', file, droppedFile.relativePath);
-        this.totalFileCount++;
-        this.isMediaDropped = true;
+  dropped(entries: NgxFileDropEntry[]): void {
+    if (this.inSubmission || !entries.length) return;
+    const selection = ++this.selection;
+    this.files = [];
+    this.showAlert = false;
 
-        // File check passed. Add to file array
-        invalid = false;
-        this.files.push(file);
-        this.imageType = file.type;
-        this.images.push(await this.ffmpegService.getImage(file));
-      });
-    } else {
-      this.showAlert = true;
-      this.alertMsg = 'Something went wrong. Try again.'
-      this.files = [];
-      return;
-    }
-    return invalid;
-  }
-
-
-  public dropped(files: NgxFileDropEntry[]) {
-    if (files.length > 1) {
-      this.showAlert = true;
-      this.alertMsg = 'You cannot upload more than one file at once.';
-      this.files = [];
+    const entry = entries[0].fileEntry;
+    if (entries.length !== 1 || !entry.isFile) {
+      this.showError('Select one image file.');
       return;
     }
 
-    for (const droppedFile of files) {
-       if (this.checkFileValid(droppedFile)) {
-         return;
-       }
-      this.showAlert = false;
-      this.isMediaDropped = true;
-    }
+    (entry as FileSystemFileEntry).file(file => this.zone.run(() => {
+      if (selection !== this.selection) return;
+      if (!file.type.startsWith('image/')) {
+        this.showError('The selected file is not an image.');
+        return;
+      }
+      this.files = [file];
+    }), () => this.zone.run(() => {
+      if (selection === this.selection) this.showError('Could not read the selected file.');
+    }));
   }
 
   async uploadFile(): Promise<void> {
-    const title: string = this.title.value.trim();
-    const author: string = this.author.value.trim();
-
-    if (!title) {
-      this.alertColour = 'red';
-      this.alertMsg = 'Your image requires a title.';
-      this.showAlert = true;
+    const [file] = this.files;
+    if (!file || this.inSubmission || this.mediaForm.invalid) return;
+    const title = this.title.value.trim();
+    const author = this.author.value.trim();
+    if (title.length < 3) {
+      this.showError('Enter an image title with at least three characters.');
       return;
     }
 
     this.mediaForm.disable();
-    this.showAlert = true;
+    this.inSubmission = this.showAlert = this.showPercentage = true;
     this.alertColour = 'blue';
     this.alertMsg = 'Please wait! Your image is being uploaded.';
-    this.inSubmission = true;
-    this.showPercentage = true;
-    const imageFileName: string = uuidv4();
+    this.percentage = 0;
 
-    const imageBlob: Blob = await this.ffmpegService.blobFromURL(
-      this.images[0]
-    );
-    const imagePath: string = `images/${imageFileName}.${this.imageType}`;
-
-    this.imageTask = this.storage.upload(imagePath, imageBlob);
-    const imageRef: AngularFireStorageReference = this.storage.ref(imagePath);
-
-      this.imageTask.percentageChanges().subscribe((progress) => {
-      const imageProgress: number | undefined = progress;
-      if (!imageProgress) {
+    let uploaded = false;
+    let published = false;
+    let ref: AngularFireStorageReference | undefined;
+    try {
+      const user = await firstValueFrom(this.auth.user);
+      if (!user) {
+        this.showError('Sign in to upload an image.');
         return;
       }
-      this.percentage = imageProgress as number / 100;
-    });
 
-    forkJoin([
-      this.imageTask.snapshotChanges()
-    ]).pipe(
-      switchMap(() => forkJoin([
-        imageRef.getDownloadURL()
-      ]))
-    ).subscribe({
-      next: async (urls) => {
-        const imageURL: any = urls;
-        const image: Image = {
-          uid: this.user?.uid as string,
-          displayName: this.user?.displayName as string,
-          title,
-          author,
-          fileName: `${imageFileName}.jpg`,
-          url: imageURL,
-          timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-          pannellum: ''
-        }
-        const imageDocRef: DocumentReference<Image> = await this.imageService.createImage(image);
-        this.alertColour = 'green';
-        this.alertMsg = 'Success! Your image is now ready to share with the world.';
-        this.showPercentage = false;
-
-        setTimeout(() => {
-          this.router.navigate([
-            'pannellum', imageDocRef.id
-          ])
-        }, 1000)
-      },
-      error: (error) => {
-        this.mediaForm.enable();
-        this.alertColour = 'red';
-        this.alertMsg = 'Upload failed! Please try again later.';
-        this.showPercentage = false;
-        this.inSubmission = true;
-        console.error(error);
+      const extension = file.name.match(/\.[a-z\d]+$/i)?.[0] ?? '';
+      const fileName = crypto.randomUUID() + extension;
+      const path = `images/${fileName}`;
+      ref = this.storage.ref(path);
+      const upload = this.storage.upload(path, file);
+      const progress = upload.percentageChanges().subscribe({
+        next: value => this.percentage = (value ?? 0) / 100,
+        error: () => {}
+      });
+      try {
+        await upload;
+        uploaded = true;
+      } finally {
+        progress.unsubscribe();
       }
-    });
+
+      const url = await firstValueFrom(ref.getDownloadURL());
+      const clip = await this.imageService.createImage({
+        uid: user.uid,
+        displayName: user.displayName ?? '',
+        title, author, fileName, url,
+        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      published = true;
+      if (!this.destroyed && !(await this.router.navigate(['pannellum', clip.id]))) {
+        this.showError('Your image was uploaded, but the setup page could not open.');
+      }
+    } catch (error) {
+      if (ref && uploaded && !published) {
+        await firstValueFrom(ref.delete()).catch(cleanupError => console.error(cleanupError));
+      }
+      console.error(error);
+      this.showError(published ? 'Your image was uploaded, but the setup page could not open.' :
+        'Upload failed. Please try again.');
+    } finally {
+      this.mediaForm.enable();
+      this.inSubmission = this.showPercentage = false;
+    }
+  }
+
+  private showError(message: string): void {
+    this.showAlert = true;
+    this.alertColour = 'red';
+    this.alertMsg = message;
   }
 }

@@ -1,3 +1,7 @@
+import { MediaModule } from 'src/app/media/media.module';
+import { ToastrService } from 'ngx-toastr';
+import { ClipService } from 'src/app/services/clip.service';
+import { of } from 'rxjs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { EditComponent } from './edit.component';
@@ -8,7 +12,11 @@ describe('EditComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      declarations: [ EditComponent ]
+      imports: [MediaModule],
+      providers: [
+        { provide: ToastrService, useValue: {} },
+        { provide: ClipService, useValue: { pageClips: [], getClips: () => Promise.resolve(), getUserClips: () => of([]) } }
+      ]
     })
     .compileComponents();
 

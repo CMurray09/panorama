@@ -1,15 +1,16 @@
+import { panoramaSource, PanoramaSettings } from '../clip/panorama-settings';
 import { Injectable } from '@angular/core';
 import {
   AngularFirestore,
   AngularFirestoreCollection,
-  DocumentReference, QueryDocumentSnapshot, QuerySnapshot
+  DocumentReference, QueryDocumentSnapshot
 }
   from "@angular/fire/compat/firestore";
 import Image from "src/app/models/clip.model";
 import {AngularFireAuth} from '@angular/fire/compat/auth';
 import {switchMap, map} from 'rxjs/operators';
-import {of, BehaviorSubject, combineLatest, lastValueFrom, Observable, Subscription} from 'rxjs';
-import {AngularFireStorage, AngularFireStorageReference} from "@angular/fire/compat/storage";
+import {of, BehaviorSubject, combineLatest, lastValueFrom, Observable} from 'rxjs';
+import {AngularFireStorage} from "@angular/fire/compat/storage";
 import {ActivatedRouteSnapshot, Resolve, RouterStateSnapshot, Router} from "@angular/router";
 import firebase from "firebase/compat/app";
 
@@ -53,24 +54,31 @@ export class ClipService implements Resolve<Image | null> {
             'uid', '==', user.uid
           ).orderBy('timestamp', sort === '1' ? 'desc' : 'asc');
 
-        return query.get();
-      }),
-      map(snapshot => (snapshot as QuerySnapshot<Image>).docs)
-    )
+        return query.get().then(snapshot => snapshot.docs);
+      })
+    );
   }
 
-  updateClip(id: string, pannellum: string): Promise<void>{
+  updateClip(id: string, title: string): Promise<void> {
+    return this.imageCollection.doc(id).update({ title });
+  }
+
+  updatePanorama(id: string, settings: PanoramaSettings): Promise<void> {
+    const { vaov, ...rest } = settings;
     return this.imageCollection.doc(id).update({
-      pannellum
+      panorama: vaov === undefined ? rest : { ...rest, vaov }
     });
   }
 
   async deleteClip(image: Image): Promise<void> {
-    const imageRef: AngularFireStorageReference = this.storage.ref(
-      `images/${image.fileName}`
-    );
-
-    await imageRef.delete();
+    if (!image.docID) throw new Error('Missing clip ID');
+    const source = panoramaSource(image.url);
+    const imageRef = source ? this.storage.refFromURL(source) : this.storage.ref(`images/${image.fileName}`);
+    try {
+      await lastValueFrom(imageRef.delete());
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'storage/object-not-found') throw error;
+    }
     await this.imageCollection.doc(image.docID).delete();
   }
 
@@ -79,30 +87,12 @@ export class ClipService implements Resolve<Image | null> {
       return;
     }
     this.pendingReq = true;
-    let query: firebase.firestore.Query<Image> =
-      this.imageCollection.ref.orderBy('timestamp', 'desc');
-    const { length }: Image[] = this.pageClips;
-
-    if (length) {
-      const lastDocID: string | undefined = this.pageClips[length - 1].docID;
-      const clipDoc: Observable<firebase.firestore.DocumentSnapshot<Image>> =
-        await this.imageCollection.doc(lastDocID).get();
-      const lastDoc: firebase.firestore.DocumentSnapshot<Image> =
-        await lastValueFrom(clipDoc);
-
-      query = query.startAfter(lastDoc);
+    try {
+      const snapshot = await this.imageCollection.ref.orderBy('timestamp', 'desc').get();
+      this.pageClips = snapshot.docs.map(doc => ({ ...doc.data(), docID: doc.id }));
+    } finally {
+      this.pendingReq = false;
     }
-    const snapshot: firebase.firestore.QuerySnapshot<Image> =
-      await query.get();
-
-    snapshot.forEach(doc => {
-      this.pageClips.push({
-        docID: doc.id,
-        ...doc.data()
-      })
-    });
-
-    this.pendingReq = false;
   }
 
   resolve(route: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<Image | null> {

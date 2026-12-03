@@ -1,3 +1,4 @@
+import { PanoramaViewerComponent } from './clip/panorama-viewer.component';
 import { NgModule } from '@angular/core';
 import { BrowserModule } from '@angular/platform-browser';
 import {UserModule} from "./user/user.module";
@@ -20,7 +21,6 @@ import {NavComponent} from "./nav/nav.component";
 import { PannellumComponent } from './pannellum/pannellum.component';
 import {SharedModule} from "./shared/shared.module";
 import {FormsModule} from "@angular/forms";
-import {MediaModule} from "./media/media.module";
 
 @NgModule({
   declarations: [
@@ -31,6 +31,7 @@ import {MediaModule} from "./media/media.module";
     NotFoundComponent,
     ClipsListComponent,
     FbTimestampPipe,
+    PanoramaViewerComponent,
     PannellumComponent
   ],
     imports: [
@@ -47,8 +48,7 @@ import {MediaModule} from "./media/media.module";
             preventDuplicates: true
         }),
         SharedModule,
-        FormsModule,
-        MediaModule
+        FormsModule
     ],
   providers: [],
   bootstrap: [AppComponent]
